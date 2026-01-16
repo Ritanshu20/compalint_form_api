@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complaint Management</title>
+    <style>
+        body { font-family: Arial; max-width: 600px; margin: 20px auto; padding: 10px; }
+        h1 { color: #333; }
+        form { margin: 20px 0; padding: 15px; border: 1px solid #ddd; }
+        input, select, textarea { width: 100%; padding: 8px; margin: 5px 0; border: 1px solid #ccc; }
+        button { background: #007bff; color: white; padding: 10px 20px; border: none; cursor: pointer; margin: 5px 5px 5px 0; }
+        .response { margin: 10px 0; padding: 10px; border-radius: 3px; white-space: pre-wrap; }
+        .success { background: #d4edda; }
+        .error { background: #f8d7da; }
+    </style>
+</head>
+<body>
+    <h1>Complaint Management</h1>
+    
+    <h2>Create</h2>
+    <form id="createForm">
+        <input type="date" name="CaseDate" id="caseDate">
+        <select name="PropertyName" required><option value="">Property Name *</option><option>Property 1</option><option>Property 2</option></select>
+        <select name="InvoiceNo" required><option value="">Invoice Name *</option><option>INV001</option><option>INV002</option></select>
+        <select name="Shade"><option value="">Shade</option><option>Shade A</option><option>Shade B</option></select>
+        <select name="LineItem"><option value="">Line Item</option></select>
+        <input type="text" name="MFD" placeholder="MFD *" required>
+        <input type="text" name="Branch" placeholder="Branch" readonly>
+        <select name="Category" id="categorySelect" required><option value="">Category *</option><option>Quality</option><option>Commercial</option><option>Others</option></select>
+        <select name="SubCategory" id="subCategorySelect" required><option value="">Sub-Category *</option></select>
+        <select name="Priority" required><option value="">Priority *</option><option>Normal</option><option>Urgent</option><option>Most Urgent</option></select>
+        <textarea name="Details" placeholder="Details *" required></textarea>
+        <select name="Type" required><option value="">Type *</option><option>New</option><option>Existing</option></select>
+        <select name="Status"><option>Submitted to R&D</option><option>Response awaited from R&D</option><option>Response awaited from Sales Team</option><option>Closed</option></select>
+        <button type="submit">Create</button>
+    </form>
+    <div id="createResponse"></div>
+    
+    <h2>List</h2>
+    <button onclick="loadComplaints()">Load All</button>
+    <div id="listResponse"></div>
+    
+    <h2>Get</h2>
+    <input type="text" id="getCaseNo" placeholder="Case No">
+    <button onclick="getComplaint()">Get</button>
+    <div id="getResponse"></div>
+    
+    <h2>Update</h2>
+    <input type="text" id="updateCaseNo" placeholder="Case No">
+    <select id="updatePriority"><option value="">Priority</option><option>Normal</option><option>Urgent</option><option>Most Urgent</option></select>
+    <textarea id="updateDetails" placeholder="Details"></textarea>
+    <button onclick="updateComplaint()">Update</button>
+    <div id="updateResponse"></div>
+    
+    <h2>Update Status</h2>
+    <input type="text" id="statusCaseNo" placeholder="Case No">
+    <select id="newStatus"><option value="">Status</option><option>Submitted to R&D</option><option>Response awaited from R&D</option><option>Response awaited from Sales Team</option><option>Closed</option></select>
+    <button onclick="updateStatus()">Update Status</button>
+    <div id="statusResponse"></div>
+    
+    <h2>Delete</h2>
+    <input type="text" id="deleteCaseNo" placeholder="Case No">
+    <button onclick="deleteComplaint()">Delete</button>
+    <div id="deleteResponse"></div>
+    
+    <script>
+        const API_BASE = '/api/complaints/';
+        const subCategories = {
+            'Quality': ['Shade Mismatch', 'Gloss mismatch', 'Shade + Gloss Mismatch', 'Paint splitting', 'others'],
+            'Commercial': ['Invoice', 'Delivery Issue'],
+            'Others': ['Other']
+        };
+        
+        document.getElementById('categorySelect').addEventListener('change', function() {
+            const sub = document.getElementById('subCategorySelect');
+            sub.innerHTML = '<option value="">Sub-Category *</option>';
+            if (subCategories[this.value]) {
+                subCategories[this.value].forEach(s => {
+                    sub.innerHTML += '<option>' + s + '</option>';
+                });
+            }
+        });
+        
+        document.getElementById('invoiceNo').addEventListener('change', function() {
+            document.querySelector('input[name="Branch"]').value = this.value ? 'Branch ' + this.value.substring(3) : '';
+        });
+        
+        function showResponse(id, data, isError) {
+            const div = document.getElementById(id);
+            div.className = 'response ' + (isError ? 'error' : 'success');
+            div.textContent = JSON.stringify(data, null, 2);
+        }
+        
+        document.getElementById('createForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = {};
+            new FormData(e.target).forEach((v, k) => { if (v.trim() && k !== 'Branch' || v.trim()) data[k] = v.trim(); });
+            try {
+                const res = await fetch(API_BASE, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data) });
+                const result = await res.json();
+                showResponse('createResponse', result, !res.ok);
+                if (res.ok) { e.target.reset(); document.getElementById('caseDate').value = new Date().toISOString().split('T')[0]; setTimeout(loadComplaints, 500); }
+            } catch (error) { showResponse('createResponse', {error: error.message}, true); }
+        });
+        
+        async function loadComplaints() {
+            const div = document.getElementById('listResponse');
+            div.innerHTML = 'Loading...';
+            try {
+                const res = await fetch(API_BASE);
+                const result = await res.json();
+                const complaints = result.results || result.data || [];
+                if (complaints.length === 0) { div.innerHTML = 'No complaints found.'; return; }
+                let html = '<p><strong>Total: ' + (result.count || complaints.length) + '</strong></p>';
+                complaints.forEach(item => {
+                    html += '<div style="border:1px solid #ddd;padding:10px;margin:5px 0;"><strong>' + (item.CaseNo || 'N/A') + '</strong> - ' + (item.PropertyName || 'N/A') + '<br>Priority: ' + (item.Priority || 'N/A') + ' | Status: ' + (item.Status || 'N/A') + '</div>';
+                });
+                div.innerHTML = html;
+            } catch (error) { div.innerHTML = '<div class="error">Error: ' + error.message + '</div>'; }
+        }
+        
+        async function getComplaint() {
+            const caseNo = document.getElementById('getCaseNo').value.trim();
+            if (!caseNo) { alert('Enter Case No'); return; }
+            try {
+                const res = await fetch(API_BASE + encodeURIComponent(caseNo) + '/');
+                const result = await res.json();
+                showResponse('getResponse', result.data || result, !res.ok);
+            } catch (error) { showResponse('getResponse', {error: error.message}, true); }
+        }
+        
+        async function updateComplaint() {
+            const caseNo = document.getElementById('updateCaseNo').value.trim();
+            if (!caseNo) { alert('Enter Case No'); return; }
+            const data = {};
+            const p = document.getElementById('updatePriority').value;
+            const d = document.getElementById('updateDetails').value.trim();
+            if (p) data.Priority = p;
+            if (d) data.Details = d;
+            if (Object.keys(data).length === 0) { alert('Provide at least one field'); return; }
+            try {
+                const res = await fetch(API_BASE + encodeURIComponent(caseNo) + '/', { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data) });
+                const result = await res.json();
+                showResponse('updateResponse', result, !res.ok);
+                if (res.ok) { document.getElementById('updateCaseNo').value = ''; document.getElementById('updatePriority').value = ''; document.getElementById('updateDetails').value = ''; setTimeout(loadComplaints, 500); }
+            } catch (error) { showResponse('updateResponse', {error: error.message}, true); }
+        }
+        
+        async function updateStatus() {
+            const caseNo = document.getElementById('statusCaseNo').value.trim();
+            const status = document.getElementById('newStatus').value;
+            if (!caseNo || !status) { alert('Enter Case No and Status'); return; }
+            try {
+                const res = await fetch(API_BASE + encodeURIComponent(caseNo) + '/status/', { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({Status: status}) });
+                const result = await res.json();
+                showResponse('statusResponse', result, !res.ok);
+                if (res.ok) { document.getElementById('statusCaseNo').value = ''; document.getElementById('newStatus').value = ''; setTimeout(loadComplaints, 500); }
+            } catch (error) { showResponse('statusResponse', {error: error.message}, true); }
+        }
+        
+        async function deleteComplaint() {
+            const caseNo = document.getElementById('deleteCaseNo').value.trim();
+            if (!caseNo) { alert('Enter Case No'); return; }
+            if (!confirm('Delete ' + caseNo + '?')) return;
+            try {
+                const res = await fetch(API_BASE + encodeURIComponent(caseNo) + '/', { method: 'DELETE' });
+                const result = await res.json();
+                showResponse('deleteResponse', result, !res.ok);
+                if (res.ok) { document.getElementById('deleteCaseNo').value = ''; setTimeout(loadComplaints, 500); }
+            } catch (error) { showResponse('deleteResponse', {error: error.message}, true); }
+        }
+        
+        window.addEventListener('load', () => {
+            document.getElementById('caseDate').value = new Date().toISOString().split('T')[0];
+        });
+    </script>
+</body>
+</html>
